@@ -58,6 +58,18 @@ install_ubuntu() {
   curl -fsSL "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.tar.xz" \
     | tar -xJ -C "$HOME/.local/share/fonts"
   fc-cache -f
+
+  # Select the installed font for the active GNOME Terminal profile when
+  # running in a desktop session. Other terminals must select it manually.
+  if command -v gsettings >/dev/null 2>&1; then
+    local profile_id profile_path
+    profile_id="$(gsettings get org.gnome.Terminal.ProfilesList default 2>/dev/null | tr -d "'" || true)"
+    if [ -n "$profile_id" ]; then
+      profile_path="/org/gnome/terminal/legacy/profiles:/:${profile_id}/"
+      gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" use-system-font false 2>/dev/null || true
+      gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" font "FiraCode Nerd Font Mono 15" 2>/dev/null || true
+    fi
+  fi
   install_config
 }
 
