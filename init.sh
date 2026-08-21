@@ -51,7 +51,8 @@ install_ubuntu() {
   sudo tar -C /opt -xzf "/tmp/$archive"
   sudo ln -sf "$install_dir/bin/nvim" /usr/local/bin/nvim
 
-  npm install -g tree-sitter-cli
+  # Newer prebuilt releases require glibc 2.39 and do not run on Ubuntu 22.04.
+  npm install -g tree-sitter-cli@0.25.10
 
   mkdir -p "$HOME/.local/share/fonts"
   curl -fsSL "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.tar.xz" \
