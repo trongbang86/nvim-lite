@@ -59,17 +59,6 @@ install_ubuntu() {
     | tar -xJ -C "$HOME/.local/share/fonts"
   fc-cache -f
 
-  # Select the installed font for the active GNOME Terminal profile when
-  # running in a desktop session. Other terminals must select it manually.
-  if command -v gsettings >/dev/null 2>&1; then
-    local profile_id profile_path
-    profile_id="$(gsettings get org.gnome.Terminal.ProfilesList default 2>/dev/null | tr -d "'" || true)"
-    if [ -n "$profile_id" ]; then
-      profile_path="/org/gnome/terminal/legacy/profiles:/:${profile_id}/"
-      gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" use-system-font false 2>/dev/null || true
-      gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" font "JetBrainsMono Nerd Font Mono 15" 2>/dev/null || true
-    fi
-  fi
   install_config
 }
 
@@ -86,8 +75,10 @@ echo "Manual steps:"
 if [ "$platform" = "macOS" ]; then
   echo "  1. Set your terminal font to 'JetBrainsMono Nerd Font Mono'."
 else
-  echo "  1. Open a new terminal. If icons appear as boxes, set its font to"
-  echo "     'JetBrainsMono Nerd Font Mono' (GNOME Terminal was configured automatically)."
+  echo "  1. Open a new terminal. Its existing font is left unchanged."
+  echo "     To enable icons, try 'JetBrainsMono Nerd Font Mono'. Some GNOME Terminal"
+  echo "     versions render Nerd Fonts with wide spacing; keep the default font or"
+  echo "     use another terminal if that happens."
 fi
 echo "  2. Run: nvim"
 echo "  3. Leave Neovim open while plugins, Treesitter parsers, and Mason tools install."
