@@ -1,58 +1,71 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-OS="$(uname -s)"
+REPO_URL="https://github.com/trongbang86/nvim-lite.git"
+CONFIG_DIR="${HOME}/.config/nvim"
+
+install_config() {
+  mkdir -p "$(dirname "$CONFIG_DIR")"
+  if [ -d "$CONFIG_DIR/.git" ]; then
+    echo "==> Config already cloned at $CONFIG_DIR"
+  elif [ -e "$CONFIG_DIR" ] && [ -n "$(ls -A "$CONFIG_DIR" 2>/dev/null)" ]; then
+    echo "Refusing to overwrite existing non-empty directory: $CONFIG_DIR" >&2
+    exit 1
+  else
+    rmdir "$CONFIG_DIR" 2>/dev/null || true
+    git clone "$REPO_URL" "$CONFIG_DIR"
+  fi
+}
 
 install_mac() {
   echo "==> macOS setup"
-  if ! command -v brew &>/dev/null; then
-    echo "Homebrew not found. Install it from https://brew.sh first."
+  if ! command -v brew >/dev/null 2>&1; then
+    echo "Homebrew not found. Install it from https://brew.sh first." >&2
     exit 1
   fi
-
-  brew install neovim fzf fd ripgrep lua-jsregexp go
-  if ! command -v node &>/dev/null; then
-    brew install node
-  fi
-  npm install -g tree-sitter-cli
-
-  echo "==> Installing FiraCode Nerd Font"
+  brew install git neovim fzf fd ripgrep go node tree-sitter-cli
   brew install --cask font-fira-code-nerd-font
-  echo "    Set it in your terminal: FiraCode Nerd Font Mono"
+  install_config
 }
 
 install_ubuntu() {
   echo "==> Ubuntu setup"
-  sudo apt update
-  sudo apt install -y neovim git ripgrep fzf fd-find golang-go
-  if ! command -v node &>/dev/null; then
-    sudo apt install -y nodejs npm
+  if ! command -v apt-get >/dev/null 2>&1; then
+    echo "This Linux installer currently supports Ubuntu/apt only." >&2
+    exit 1
   fi
 
-  echo "==> Installing tree-sitter-cli"
+  sudo apt-get update
+  sudo apt-get install -y git curl ca-certificates ripgrep fzf fd-find golang-go nodejs npm build-essential fontconfig xz-utils
+
+  local machine archive install_dir
+  machine="$(uname -m)"
+  case "$machine" in
+    x86_64) archive="nvim-linux-x86_64.tar.gz" ;;
+    aarch64|arm64) archive="nvim-linux-arm64.tar.gz" ;;
+    *) echo "Unsupported CPU architecture: $machine" >&2; exit 1 ;;
+  esac
+  install_dir="/opt/${archive%.tar.gz}"
+  curl -fL "https://github.com/neovim/neovim/releases/latest/download/$archive" -o "/tmp/$archive"
+  sudo rm -rf "$install_dir"
+  sudo tar -C /opt -xzf "/tmp/$archive"
+  sudo ln -sf "$install_dir/bin/nvim" /usr/local/bin/nvim
+
   npm install -g tree-sitter-cli
 
-  echo "==> Installing lua-jsregexp"
-  sudo apt install -y liblua5.1-0-dev
-  git clone https://github.com/MunifTanjim/lua-jsregexp /tmp/lua-jsregexp
-  make -C /tmp/lua-jsregexp install
-
-  echo "==> Installing FiraCode Nerd Font"
-  mkdir -p ~/.local/share/fonts
+  mkdir -p "$HOME/.local/share/fonts"
   curl -fsSL "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.tar.xz" \
-    | tar -xJ -C ~/.local/share/fonts
-  fc-cache -fv
+    | tar -xJ -C "$HOME/.local/share/fonts"
+  fc-cache -f
+  install_config
 }
 
-if [ "$OS" = "Darwin" ]; then
-  install_mac
-elif [ "$OS" = "Linux" ]; then
-  install_ubuntu
-else
-  echo "Unsupported OS: $OS"
-  exit 1
-fi
+case "$(uname -s)" in
+  Darwin) install_mac ;;
+  Linux) install_ubuntu ;;
+  *) echo "Unsupported OS. On Windows, run init.ps1 in PowerShell." >&2; exit 1 ;;
+esac
 
-echo ""
-echo "==> Done. Launch nvim — Mason will auto-install LSP servers on first open."
-echo "    rust_analyzer: rustup component add rust-analyzer (not via Mason)"
+echo
+echo "==> Done. Config: $CONFIG_DIR"
+echo "==> Launch nvim; Mason will install LSP servers on first open."

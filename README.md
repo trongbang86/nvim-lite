@@ -2,19 +2,27 @@
 
 Single-file Neovim config (`init.lua`). No plugin manager — uses Neovim's native `vim.pack`.
 
-## Setup
+## Install on a brand-new computer
 
-**macOS / Linux**
+The installers install Neovim and its command-line dependencies, then clone this
+repository to `~/.config/nvim`. An existing non-empty config is never overwritten.
+
+**Ubuntu or macOS**
+
 ```bash
-bash init.sh
+curl -fsSL https://raw.githubusercontent.com/trongbang86/nvim-lite/master/init.sh | bash
 ```
 
-**Windows** (PowerShell, requires [winget](https://aka.ms/winget))
+macOS requires [Homebrew](https://brew.sh). Ubuntu will ask for `sudo` access.
+
+**Windows PowerShell** (requires [winget](https://aka.ms/winget))
+
 ```powershell
-.\init.ps1
+irm https://raw.githubusercontent.com/trongbang86/nvim-lite/master/init.ps1 | iex
 ```
 
-Or manually — see the relevant script for what it installs.
+Windows also creates `%LOCALAPPDATA%\nvim` as a junction to the clone because
+that is where native Windows Neovim looks for its configuration.
 
 On first launch, Mason auto-installs LSP servers. Check progress with `:Mason`.
 
