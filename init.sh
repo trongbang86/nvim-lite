@@ -74,11 +74,22 @@ install_ubuntu() {
 }
 
 case "$(uname -s)" in
-  Darwin) install_mac ;;
-  Linux) install_ubuntu ;;
+  Darwin) platform="macOS"; install_mac ;;
+  Linux) platform="Ubuntu"; install_ubuntu ;;
   *) echo "Unsupported OS. On Windows, run init.ps1 in PowerShell." >&2; exit 1 ;;
 esac
 
 echo
 echo "==> Done. Config: $CONFIG_DIR"
-echo "==> Launch nvim; Mason will install LSP servers on first open."
+echo
+echo "Manual steps:"
+if [ "$platform" = "macOS" ]; then
+  echo "  1. Set your terminal font to 'FiraCode Nerd Font Mono'."
+else
+  echo "  1. Open a new terminal. If icons appear as boxes, set its font to"
+  echo "     'FiraCode Nerd Font Mono' (GNOME Terminal was configured automatically)."
+fi
+echo "  2. Run: nvim"
+echo "  3. Leave Neovim open while plugins, Treesitter parsers, and Mason tools install."
+echo "     Run :Mason inside Neovim to check LSP installation progress."
+echo "  4. Optional Rust support: rustup component add rust-analyzer"

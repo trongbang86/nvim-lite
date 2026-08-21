@@ -46,4 +46,11 @@ npm install --global tree-sitter-cli
 
 Write-Host ""
 Write-Host "==> Done. Config: $cloneDir"
-Write-Host "==> Open a new PowerShell, then launch nvim."
+Write-Host ""
+Write-Host "Manual steps:"
+Write-Host "  1. Install a Nerd Font from https://www.nerdfonts.com/font-downloads"
+Write-Host "     and set your terminal font to 'FiraCode Nerd Font Mono'."
+Write-Host "  2. Open a new PowerShell and run: nvim"
+Write-Host "  3. Leave Neovim open while plugins, Treesitter parsers, and Mason tools install."
+Write-Host "     Run :Mason inside Neovim to check LSP installation progress."
+Write-Host "  4. Optional Rust support: rustup component add rust-analyzer"
