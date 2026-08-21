@@ -24,7 +24,7 @@ install_mac() {
     exit 1
   fi
   brew install git neovim fzf fd ripgrep go node tree-sitter-cli
-  brew install --cask font-fira-code-nerd-font
+  brew install --cask font-jetbrains-mono-nerd-font
   install_config
 }
 
@@ -55,7 +55,7 @@ install_ubuntu() {
   npm install -g tree-sitter-cli@0.25.10
 
   mkdir -p "$HOME/.local/share/fonts"
-  curl -fsSL "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.tar.xz" \
+  curl -fsSL "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz" \
     | tar -xJ -C "$HOME/.local/share/fonts"
   fc-cache -f
 
@@ -67,7 +67,7 @@ install_ubuntu() {
     if [ -n "$profile_id" ]; then
       profile_path="/org/gnome/terminal/legacy/profiles:/:${profile_id}/"
       gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" use-system-font false 2>/dev/null || true
-      gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" font "FiraCode Nerd Font 15" 2>/dev/null || true
+      gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" font "JetBrainsMono Nerd Font Mono 15" 2>/dev/null || true
     fi
   fi
   install_config
@@ -84,10 +84,10 @@ echo "==> Done. Config: $CONFIG_DIR"
 echo
 echo "Manual steps:"
 if [ "$platform" = "macOS" ]; then
-  echo "  1. Set your terminal font to 'FiraCode Nerd Font'."
+  echo "  1. Set your terminal font to 'JetBrainsMono Nerd Font Mono'."
 else
   echo "  1. Open a new terminal. If icons appear as boxes, set its font to"
-  echo "     'FiraCode Nerd Font' (GNOME Terminal was configured automatically)."
+  echo "     'JetBrainsMono Nerd Font Mono' (GNOME Terminal was configured automatically)."
 fi
 echo "  2. Run: nvim"
 echo "  3. Leave Neovim open while plugins, Treesitter parsers, and Mason tools install."
