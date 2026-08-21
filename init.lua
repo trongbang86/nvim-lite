@@ -478,7 +478,7 @@ end
 
 local function setup_obsidian()
   local notes_path = get_notes_path()
-  if not notes_path or not vim.fn.isdirectory(notes_path) then
+  if not notes_path or vim.fn.isdirectory(notes_path) == 0 then
     return -- skip if notes folder doesn't exist
   end
   require("obsidian").setup({
@@ -501,6 +501,9 @@ end
 
 setup_obsidian()
 
+-- nvim-tree clears this legacy netrw group during setup. Neovim 0.12 reports
+-- an error if the group has never existed, so create an empty one first.
+vim.api.nvim_create_augroup("FileExplorer", { clear = false })
 require("nvim-tree").setup({
 	view = {
 		width = 35,
