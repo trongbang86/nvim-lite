@@ -1,11 +1,6 @@
 vim.opt.termguicolors = true
 
--- installed early so it's available before colorscheme() runs below
--- (the rest of the plugin list is installed further down, near PLUGINS)
-vim.pack.add({ "https://github.com/savq/melange-nvim" })
-
-vim.opt.background = "dark" -- set to "light" for the light variant
-vim.cmd.colorscheme("melange")
+vim.cmd.colorscheme("habamax")
 
 local function set_transparent() -- set UI component to transparent
 	local groups = {
@@ -30,11 +25,14 @@ end
 
 set_transparent()
 
+vim.api.nvim_set_hl(0, "Search",    { bg = "#5f4f00", fg = "NONE", bold = true })
+vim.api.nvim_set_hl(0, "IncSearch", { bg = "#d78700", fg = "#000000", bold = true })
+
 -- ============================================================================
 -- OPTIONS
 -- ============================================================================
 vim.opt.number = true -- line number
-vim.opt.relativenumber = true -- relative line numbers
+vim.opt.relativenumber = false -- absolute line numbers by default
 vim.opt.cursorline = true -- highlight current line
 vim.opt.wrap = false -- do not wrap lines by default
 vim.opt.scrolloff = 10 -- keep 10 lines above/below cursor
@@ -93,11 +91,12 @@ vim.opt.iskeyword:append("-") -- include - in words
 vim.opt.path:append("**") -- include subdirs in search
 vim.opt.selection = "inclusive" -- include last char in selection
 vim.opt.mouse = "a" -- enable mouse support
-vim.opt.clipboard:append("unnamedplus") -- use system clipboard
+-- clipboard is NOT set to unnamedplus — y/d stay in Neovim registers
+-- use <C-c> / <C-x> in visual mode to explicitly copy/cut to system clipboard
 vim.opt.modifiable = true -- allow buffer modifications
 
 vim.opt.guicursor =
-	"n-v-c:block,i-ci-ve:block,r-cr:hor20,o:hor50,a:blinkwait700-blinkoff400-blinkon250-Cursor/lCursor,sm:block-blinkwait175-blinkoff150-blinkon175" -- cursor blinking and settings
+	"n-v-c:block,i-ci-ve:block,r-cr:hor20,o:hor50,a:Cursor/lCursor,sm:block" -- cursor shapes, no blinking (reduces tmux flicker)
 
 -- Folding: requires treesitter available at runtime; safe fallback if not
 vim.opt.foldmethod = "expr" -- use expression for folding
@@ -113,6 +112,9 @@ vim.opt.diffopt:append("linematch:60") -- improve diff display
 vim.opt.redrawtime = 10000 -- increase neovim redraw tolerance
 vim.opt.maxmempattern = 20000 -- increase max memory
 
+-- Add Mason-managed binaries to PATH so LSPs are found automatically
+vim.env.PATH = vim.env.PATH .. ":" .. vim.fn.stdpath("data") .. "/mason/bin"
+
 -- ============================================================================
 -- KEYMAPS
 -- ============================================================================
@@ -127,7 +129,15 @@ vim.keymap.set("n", "k", function()
 	return vim.v.count == 0 and "gk" or "k"
 end, { expr = true, silent = true, desc = "Up (wrap-aware)" })
 
+vim.keymap.set("i", "jk", "<Esc>", { desc = "Exit insert mode" })
+
 vim.keymap.set("n", "<leader>c", ":nohlsearch<CR>", { desc = "Clear search highlights" })
+vim.keymap.set({ "n", "i", "v" }, "<C-s>", "<cmd>w<CR>", { desc = "Save" })
+vim.keymap.set("v", "<C-c>", '"+y', { desc = "Copy selection to system clipboard" })
+vim.keymap.set("v", "<C-x>", '"+d', { desc = "Cut selection to system clipboard" })
+vim.keymap.set("n", "<leader>a", "ggVG", { desc = "Select all" })
+vim.keymap.set("n", "<leader>w", function() vim.opt.wrap = not vim.opt.wrap:get() end, { desc = "Toggle wrap" })
+vim.keymap.set("n", "<leader>ln", function() vim.cmd("windo set " .. (vim.wo.relativenumber and "no" or "") .. "relativenumber") end, { desc = "Toggle relative numbers" })
 
 vim.keymap.set("n", "n", "nzzzv", { desc = "Next search result (centered)" })
 vim.keymap.set("n", "N", "Nzzzv", { desc = "Previous search result (centered)" })
@@ -147,6 +157,9 @@ vim.keymap.set("n", "<C-l>", "<cmd>TmuxNavigateRight<CR>", { desc = "Move to rig
 
 vim.keymap.set("n", "<leader>sv", ":vsplit<CR>", { desc = "Split window vertically" })
 vim.keymap.set("n", "<leader>sh", ":split<CR>", { desc = "Split window horizontally" })
+vim.keymap.set("n", "<leader>nw", "<C-w>w", { desc = "Cycle to next window" })
+vim.keymap.set("n", "<C-w>", "<cmd>q<CR>", { desc = "Close window" })
+vim.keymap.set("n", "<leader>ol", "<cmd>only<CR>", { desc = "Close all other windows" })
 vim.keymap.set("n", "<C-Up>", ":resize +2<CR>", { desc = "Increase window height" })
 vim.keymap.set("n", "<C-Down>", ":resize -2<CR>", { desc = "Decrease window height" })
 vim.keymap.set("n", "<C-Left>", ":vertical resize -2<CR>", { desc = "Decrease window width" })
@@ -172,13 +185,15 @@ vim.keymap.set("n", "<leader>td", function()
 	vim.diagnostic.enable(not vim.diagnostic.is_enabled())
 end, { desc = "Toggle diagnostics" })
 
+vim.keymap.set("n", "<leader>d", vim.diagnostic.open_float, { desc = "Show diagnostic float" })
+
 -- ============================================================================
 -- AUTOCMDS
 -- ============================================================================
 
 local augroup = vim.api.nvim_create_augroup("UserConfig", { clear = true })
 
--- Format on save (ONLY real file buffers, ONLY when efm is attached)
+-- Format on save via EFM (Lua, Python, Go, JS/TS, etc.)
 vim.api.nvim_create_autocmd("BufWritePre", {
 	group = augroup,
 	pattern = {
@@ -263,6 +278,58 @@ vim.api.nvim_create_autocmd("BufReadPost", {
 	end,
 })
 
+-- Actively check for external file changes on focus and idle
+vim.api.nvim_create_autocmd({ "FocusGained", "CursorHold", "CursorHoldI" }, {
+	group = augroup,
+	callback = function()
+		if vim.bo.buftype == "" then
+			vim.cmd("checktime")
+		end
+	end,
+})
+
+-- Block popup when a file is changed by an external process
+vim.api.nvim_create_autocmd("FileChangedShell", {
+	group = augroup,
+	callback = function(args)
+		local fname = vim.fn.fnamemodify(args.match, ":~:.")
+		local choice = vim.fn.confirm(
+			"File changed on disk:\n" .. fname .. "\n\nWhat do you want to do?",
+			"&Reload from disk\n&Keep my version",
+			1,
+			"Warning"
+		)
+		if choice == 1 then
+			vim.v.fcs_choice = "reload"
+		else
+			vim.v.fcs_choice = "edit"
+		end
+	end,
+})
+
+-- Confirm dialog when quitting a modified buffer
+vim.api.nvim_create_autocmd("QuitPre", {
+	group = augroup,
+	callback = function()
+		if not vim.bo.modified then
+			return
+		end
+		local fname = vim.fn.expand("%:~:."):len() > 0 and vim.fn.expand("%:~:.") or "[No Name]"
+		local choice = vim.fn.confirm(
+			"Unsaved changes in: " .. fname .. "\n\nWhat do you want to do?",
+			"&Save and close\n&Discard and close\n&Stay",
+			3,
+			"Warning"
+		)
+		if choice == 1 then
+			vim.cmd("write | quit")
+		elseif choice == 2 then
+			vim.cmd("quit!")
+		end
+		-- choice == 3 (Stay) or dismissed: do nothing, abort the quit
+	end,
+})
+
 -- wrap, linebreak and spellcheck on markdown and text files
 vim.api.nvim_create_autocmd("FileType", {
 	group = augroup,
@@ -271,6 +338,17 @@ vim.api.nvim_create_autocmd("FileType", {
 		vim.opt_local.wrap = true
 		vim.opt_local.linebreak = true
 		vim.opt_local.spell = true
+	end,
+})
+
+-- Java: 4-space indent (standard)
+vim.api.nvim_create_autocmd("FileType", {
+	group = augroup,
+	pattern = { "java", "kotlin" },
+	callback = function()
+		vim.opt_local.tabstop = 4
+		vim.opt_local.shiftwidth = 4
+		vim.opt_local.softtabstop = 4
 	end,
 })
 
@@ -303,6 +381,22 @@ vim.pack.add({
 	"https://github.com/obsidian-nvim/obsidian.nvim",
 	"https://github.com/mrcjkb/rustaceanvim",
 	"https://github.com/christoomey/vim-tmux-navigator",
+	"https://github.com/folke/flash.nvim",
+	-- Java LSP (nvim-jdtls handles workspace/launcher complexity)
+	"https://github.com/mfussenegger/nvim-jdtls",
+	-- Outline / symbol tree
+	"https://github.com/stevearc/aerial.nvim",
+	-- Git workflow (diff, blame, log graph)
+	"https://github.com/tpope/vim-fugitive",
+	-- Markdown browser preview (Mermaid, images, GFM)
+	{
+		src = "https://github.com/iamcco/markdown-preview.nvim",
+		build = "cd app && npm install",
+	},
+	-- Markdown TOC generation/update
+	"https://github.com/mzlogin/vim-markdown-toc",
+	-- Rainbow CSV column highlighting
+	"https://github.com/cameron-wags/rainbow_csv.nvim",
 })
 
 -- ============================================================================
@@ -328,9 +422,12 @@ local setup_treesitter = function()
 		"markdown",
 		"python",
 		"typescript",
+		"tsx",
 		"vue",
 		"svelte",
 		"bash",
+		"java",
+		"kotlin",
 	}
 
 	local config = require("nvim-treesitter.config")
@@ -368,33 +465,38 @@ require("ts_context_commentstring").setup({
 })
 
 local function get_notes_path()
-  local os_release = vim.fn.system("cat /etc/os-release")
+  local os_release = vim.fn.system("cat /etc/os-release 2>/dev/null")
   if os_release:match("Artix") then
     return vim.fn.expand("~/Documents/Notes")
   elseif os_release:match("Ubuntu") then
     return "/mnt/c/Users/Rad/Documents/Notes"
   else
-    error("Unsupported OS: no notes path configured")
+    -- macOS fallback
+    return vim.fn.expand("~/Dev/docs/obsidian")
   end
 end
 
 local function setup_obsidian()
+  local notes_path = get_notes_path()
+  if not notes_path or not vim.fn.isdirectory(notes_path) then
+    return -- skip if notes folder doesn't exist
+  end
   require("obsidian").setup({
     legacy_commands = false,
-    workspaces = { { name = "Notes", path = get_notes_path() } },
+    workspaces = { { name = "Notes", path = notes_path } },
     picker = { name = "fzf-lua" },
   })
 
-  vim.keymap.set("n", "<leader>nn", function()
+  vim.keymap.set("n", "<leader>obn", function()
     vim.cmd("Obsidian workspace")
     vim.defer_fn(function()
       vim.cmd("Obsidian new")
     end, 500)
   end, { desc = "New note" })
-  vim.keymap.set("n", "<leader>nf", "<cmd>Obsidian quick_switch<cr>", { desc = "Find note" })
-  vim.keymap.set("n", "<leader>ns", "<cmd>Obsidian search<cr>",       { desc = "Search notes" })
-  vim.keymap.set("n", "<leader>nt", "<cmd>Obsidian today<cr>",        { desc = "Today's daily note" })
-  vim.keymap.set("n", "<leader>nw", "<cmd>Obsidian workspace<cr>",    { desc = "Switch workspace" })
+  vim.keymap.set("n", "<leader>obf", "<cmd>Obsidian quick_switch<cr>", { desc = "Find note" })
+  vim.keymap.set("n", "<leader>obs", "<cmd>Obsidian search<cr>", { desc = "Search notes" })
+  vim.keymap.set("n", "<leader>obt", "<cmd>Obsidian today<cr>", { desc = "Today's daily note" })
+  vim.keymap.set("n", "<leader>obw", "<cmd>Obsidian workspace<cr>", { desc = "Switch workspace" })
 end
 
 setup_obsidian()
@@ -406,13 +508,22 @@ require("nvim-tree").setup({
 	filters = {
 		dotfiles = false,
 	},
+	git = {
+		ignore = false,
+	},
 	renderer = {
 		group_empty = true,
+	},
+	actions = {
+		open_file = {
+			quit_on_open = true,
+		},
 	},
 })
 vim.keymap.set("n", "<leader>e", function()
 	require("nvim-tree.api").tree.toggle()
 end, { desc = "Toggle NvimTree" })
+vim.keymap.set("n", "<leader>ef", "<cmd>NvimTreeFindFile<CR>", { desc = "Reveal file in tree" })
 
 vim.api.nvim_set_hl(0, "NvimTreeNormalNC", { bg = "none" })
 vim.api.nvim_set_hl(0, "SignColumn", { bg = "none" })
@@ -421,11 +532,45 @@ vim.api.nvim_set_hl(0, "NvimTreeNormal", { bg = "none" })
 vim.api.nvim_set_hl(0, "NvimTreeWinSeparator", { fg = "#2a2a2a", bg = "none" })
 vim.api.nvim_set_hl(0, "NvimTreeEndOfBuffer", { bg = "none" })
 
-require("fzf-lua").setup({})
+require("aerial").setup({
+	layout = { max_width = 40, min_width = 30 },
+	show_guides = true,
+	filter_kind = { "Class", "Constructor", "Enum", "Function", "Interface", "Method", "Module", "Struct" },
+})
+vim.keymap.set("n", "<leader>o", "<cmd>AerialToggle<CR>", { desc = "Toggle outline" })
+vim.keymap.set("n", "<leader>mp", "<cmd>MarkdownPreviewToggle<CR>", { desc = "Markdown preview in browser" })
+vim.keymap.set("n", "<leader>mt", "<cmd>GenTocGFM<CR>", { desc = "Markdown TOC add/update at cursor" })
+
+require("rainbow_csv").setup()
+vim.keymap.set("n", "<leader>mr", function()
+	vim.opt.conceallevel = vim.o.conceallevel == 0 and 2 or 0
+	vim.notify("conceallevel = " .. vim.o.conceallevel, vim.log.levels.INFO)
+end, { desc = "Toggle markdown conceal (raw/rendered)" })
+
+require("fzf-lua").setup({
+	winopts = {
+		width  = 0.9,   -- 90% of screen width
+		height = 0.8,   -- 80% of screen height
+		preview = {
+			layout     = "vertical",  -- preview below results (more horizontal space for filenames)
+			vertical   = "down:40%",
+		},
+	},
+	files = {
+		fd_opts = "--color=never --type f --hidden --follow --exclude .git",
+	},
+})
+
+require("flash").setup({})
+vim.keymap.set({ "n", "x", "o" }, "s", function() require("flash").jump() end, { desc = "Flash jump" })
+vim.keymap.set({ "n", "x", "o" }, "S", function() require("flash").treesitter() end, { desc = "Flash treesitter" })
 
 vim.keymap.set("n", "<leader>ff", function()
 	require("fzf-lua").files()
 end, { desc = "FZF Files" })
+vim.keymap.set("n", "<leader>fF", function()
+	require("fzf-lua").files({ fd_opts = "--color=never --type f --hidden --follow --no-ignore-vcs --exclude .git" })
+end, { desc = "FZF Files (include gitignored)" })
 vim.keymap.set("n", "<leader>fg", function()
 	require("fzf-lua").live_grep()
 end, { desc = "FZF Live Grep" })
@@ -460,11 +605,9 @@ require("mini.bufremove").setup({})
 require("mini.notify").setup({})
 require("mini.icons").setup({})
 
--- statusline: theme "auto" pulls colors straight from melange's highlight
--- groups (no dedicated melange lualine theme exists, so this generates one)
 require("lualine").setup({
 	options = {
-		theme = "melange", -- melange-nvim ships a dedicated lualine theme
+		theme = "auto",
 		icons_enabled = true,
 		component_separators = { left = "", right = "" },
 		section_separators = { left = "", right = "" },
@@ -472,22 +615,39 @@ require("lualine").setup({
 	},
 	sections = {
 		lualine_a = { "mode" },
-		lualine_b = { { "branch", icon = "\u{e725}" } }, -- nf-dev-git_branch
+		lualine_b = {
+			{
+				"branch",
+				icon = "\u{e725}", -- nf-dev-git_branch
+				fmt = function(s)
+					-- show only the last path segment of long branch names
+					return s:match("([^/]+)$") or s
+				end,
+				cond = function() return vim.fn.winwidth(0) > 80 end,
+			},
+		},
 		lualine_c = { { "filename", path = 0 } },
 		lualine_x = {
-			function()
-				local size = vim.fn.getfsize(vim.fn.expand("%"))
-				if size < 0 then
-					return ""
-				elseif size < 1024 then
-					return size .. "B"
-				elseif size < 1024 * 1024 then
-					return string.format("%.1fK", size / 1024)
-				else
-					return string.format("%.1fM", size / 1024 / 1024)
-				end
-			end,
-			{ "filetype", icon_only = false },
+			{
+				function()
+					local size = vim.fn.getfsize(vim.fn.expand("%"))
+					if size < 0 then
+						return ""
+					elseif size < 1024 then
+						return size .. "B"
+					elseif size < 1024 * 1024 then
+						return string.format("%.1fK", size / 1024)
+					else
+						return string.format("%.1fM", size / 1024 / 1024)
+					end
+				end,
+				cond = function() return vim.fn.winwidth(0) > 100 end,
+			},
+			{
+				"filetype",
+				icon_only = false,
+				cond = function() return vim.fn.winwidth(0) > 70 end,
+			},
 		},
 		lualine_y = { "location" }, -- %l:%c equivalent
 		lualine_z = { "progress" }, -- %P equivalent
@@ -540,7 +700,45 @@ vim.keymap.set("n", "<leader>hb", function()
 	require("mini.git").show_at_cursor()
 end, { desc = "Git blame/show" })
 
+-- Fugitive git keymaps
+vim.keymap.set("n", "<leader>gb", "<cmd>Git blame<CR>", { desc = "Git blame file" })
+vim.keymap.set("n", "<leader>gd", "<cmd>Gvdiff<CR>", { desc = "Git vertical diff vs HEAD" })
+vim.keymap.set("n", "<leader>gl", "<cmd>Git log --oneline --graph --all<CR>", { desc = "Git log graph" })
+vim.keymap.set("n", "<leader>gs", "<cmd>Git | only<CR>", { desc = "Git status fullscreen" })
+
 require("mason").setup({})
+
+-- Auto-install Mason LSP packages on first launch
+local mason_ensure = {
+	"lua-language-server",       -- lua_ls
+	"pyright",                   -- python
+	"bash-language-server",      -- bashls
+	"typescript-language-server", -- ts_ls
+	"gopls",                     -- go
+	"clangd",                    -- c/cpp
+	"efm-langserver",            -- efm (linting/formatting)
+	"jdtls",                     -- Java
+	"kotlin-language-server",    -- Kotlin
+	"omnisharp",                 -- C# / .NET
+	"tailwindcss-language-server", -- Tailwind CSS
+	"marksman",                  -- markdown
+}
+
+vim.defer_fn(function()
+	local ok, registry = pcall(require, "mason-registry")
+	if not ok then
+		return
+	end
+	registry.refresh(function()
+		for _, name in ipairs(mason_ensure) do
+			local pkg_ok, pkg = pcall(registry.get_package, name)
+			if pkg_ok and not pkg:is_installed() then
+				vim.notify("Mason: installing " .. name, vim.log.levels.INFO)
+				pkg:install()
+			end
+		end
+	end)
+end, 500)
 
 -- ============================================================================
 -- LSP, Linting, Formatting & Completion
@@ -593,39 +791,35 @@ local function lsp_on_attach(ev)
 	local bufnr = ev.buf
 	local opts = { noremap = true, silent = true, buffer = bufnr }
 
-	vim.keymap.set("n", "<leader>gd", function()
+	-- LSP navigation (bare g* — no leader, used constantly)
+	vim.keymap.set("n", "gd", function()
 		require("fzf-lua").lsp_definitions({ jump_to_single_result = true })
 	end, opts)
-
-	vim.keymap.set("n", "<leader>gD", vim.lsp.buf.definition, opts)
-
-	vim.keymap.set("n", "<leader>gS", function()
-		vim.cmd("vsplit")
-		vim.lsp.buf.definition()
+	vim.keymap.set("n", "gD", vim.lsp.buf.definition, opts)
+	vim.keymap.set("n", "gr", function()
+		require("fzf-lua").lsp_references()
+	end, opts)
+	vim.keymap.set("n", "gi", function()
+		require("fzf-lua").lsp_implementations()
 	end, opts)
 
 	vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, opts)
 	vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, opts)
 
-	vim.keymap.set("n", "<leader>D", function()
-		vim.diagnostic.open_float({ scope = "line" })
-	end, opts)
 	vim.keymap.set("n", "<leader>d", function()
 		vim.diagnostic.open_float({ scope = "cursor" })
 	end, opts)
-	vim.keymap.set("n", "<leader>nd", function()
+	vim.keymap.set("n", "]d", function()
 		vim.diagnostic.jump({ count = 1 })
 	end, opts)
-
-	vim.keymap.set("n", "<leader>pd", function()
+	vim.keymap.set("n", "[d", function()
 		vim.diagnostic.jump({ count = -1 })
 	end, opts)
 
-	vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
-
-	vim.keymap.set("n", "<leader>fr", function()
-		require("fzf-lua").lsp_references()
+	vim.keymap.set("n", "K", function()
+		vim.lsp.buf.hover({ max_width = 80, max_height = 20 })
 	end, opts)
+
 	vim.keymap.set("n", "<leader>ft", function()
 		require("fzf-lua").lsp_typedefs()
 	end, opts)
@@ -634,9 +828,6 @@ local function lsp_on_attach(ev)
 	end, opts)
 	vim.keymap.set("n", "<leader>fw", function()
 		require("fzf-lua").lsp_workspace_symbols()
-	end, opts)
-	vim.keymap.set("n", "<leader>fi", function()
-		require("fzf-lua").lsp_implementations()
 	end, opts)
 
 	if client:supports_method("textDocument/codeAction", bufnr) then
@@ -692,6 +883,7 @@ vim.lsp.config["*"] = {
 	capabilities = require("blink.cmp").get_lsp_capabilities(),
 }
 
+-- Standard LSP configs
 vim.lsp.config("lua_ls", {
 	settings = {
 		Lua = {
@@ -705,14 +897,40 @@ vim.lsp.config("bashls", {})
 vim.lsp.config("ts_ls", {})
 vim.lsp.config("gopls", {})
 vim.lsp.config("clangd", {})
-vim.lsp.config("omnisharp", {})
+vim.lsp.config("omnisharp", {
+	cmd = {
+		vim.fn.stdpath("data") .. "/mason/bin/omnisharp",
+		"--languageserver",
+		"--hostPID",
+		tostring(vim.fn.getpid()),
+	},
+	settings = {
+		omnisharp = {
+			enableRoslynAnalyzers = true,
+			enableEditorConfigSupport = true,
+			organizeImportsOnFormat = true,
+		},
+	},
+})
+vim.lsp.config("tailwindcss", {})
 
+-- Kotlin LSP
+vim.lsp.config("kotlin_language_server", {
+	settings = {
+		kotlin = {
+			compiler = { jvm = { target = "17" } },
+		},
+	},
+})
+
+-- Rust (managed by rustaceanvim, not vim.lsp.enable)
 vim.g.rustaceanvim = {
 	server = {
 		capabilities = require("blink.cmp").get_lsp_capabilities(),
 	},
 }
 
+-- EFM linters/formatters
 do
 	local luacheck = require("efmls-configs.linters.luacheck")
 	local stylua = require("efmls-configs.formatters.stylua")
@@ -786,8 +1004,89 @@ vim.lsp.enable({
 	"ts_ls",
 	"gopls",
 	"clangd",
-	"omnisharp",
 	"efm",
+	"tailwindcss",
+	"kotlin_language_server",
+	"omnisharp",
+	"marksman",
+})
+
+-- ============================================================================
+-- JAVA LSP (nvim-jdtls — handles workspace dirs and launcher path)
+-- ============================================================================
+local function setup_jdtls()
+	local jdtls_path = vim.fn.stdpath("data") .. "/mason/packages/jdtls"
+	local launcher = vim.fn.glob(jdtls_path .. "/plugins/org.eclipse.equinox.launcher_*.jar")
+
+	if launcher == "" then
+		vim.notify("jdtls not installed yet. Mason is installing it in the background.", vim.log.levels.WARN)
+		return
+	end
+
+	-- Detect macOS architecture for correct config dir
+	local config_dir
+	if vim.fn.has("mac") == 1 then
+		local arch = vim.fn.system("uname -m"):gsub("\n", "")
+		config_dir = jdtls_path .. (arch == "arm64" and "/config_mac_arm" or "/config_mac")
+	else
+		local arch = vim.fn.system("uname -m"):gsub("\n", "")
+		config_dir = jdtls_path .. (arch:match("aarch64") and "/config_linux_arm" or "/config_linux")
+	end
+
+	local project_name = vim.fn.fnamemodify(vim.fn.getcwd(), ":p:h:t")
+	local workspace_dir = vim.fn.expand("~/.local/share/nvim/jdtls-workspace/") .. project_name
+
+	require("jdtls").start_or_attach({
+		cmd = {
+			"java",
+			"-Declipse.application=org.eclipse.jdt.ls.core.id1",
+			"-Dosgi.bundles.defaultStartLevel=4",
+			"-Declipse.product=org.eclipse.jdt.ls.core.product",
+			"-Dlog.protocol=true",
+			"-Dlog.level=ALL",
+			"-Xmx2g",
+			"--add-modules=ALL-SYSTEM",
+			"--add-opens", "java.base/java.util=ALL-UNNAMED",
+			"--add-opens", "java.base/java.lang=ALL-UNNAMED",
+			"-jar", launcher,
+			"-configuration", config_dir,
+			"-data", workspace_dir,
+		},
+		root_dir = require("jdtls.setup").find_root({
+			".git",
+			"mvnw",
+			"gradlew",
+			"pom.xml",
+			"build.gradle",
+			"build.gradle.kts",
+			"settings.gradle",
+			"settings.gradle.kts",
+		}),
+		capabilities = require("blink.cmp").get_lsp_capabilities(),
+		settings = {
+			java = {
+				format = { enabled = true },
+				signatureHelp = { enabled = true },
+				contentProvider = { preferred = "fernflower" },
+				completion = {
+					favoriteStaticMembers = {
+						"org.junit.Assert.*",
+						"org.junit.jupiter.api.Assertions.*",
+						"org.mockito.Mockito.*",
+					},
+				},
+				sources = {
+					organizeImports = { starThreshold = 9999, staticStarThreshold = 9999 },
+				},
+			},
+		},
+	})
+end
+
+vim.api.nvim_create_autocmd("FileType", {
+	group = augroup,
+	pattern = "java",
+	callback = setup_jdtls,
 })
 
 -- ============================================================================
