@@ -67,7 +67,7 @@ install_ubuntu() {
     if [ -n "$profile_id" ]; then
       profile_path="/org/gnome/terminal/legacy/profiles:/:${profile_id}/"
       gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" use-system-font false 2>/dev/null || true
-      gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" font "FiraCode Nerd Font Mono 15" 2>/dev/null || true
+      gsettings set "org.gnome.Terminal.Legacy.Profile:${profile_path}" font "FiraCode Nerd Font 15" 2>/dev/null || true
     fi
   fi
   install_config
@@ -84,10 +84,10 @@ echo "==> Done. Config: $CONFIG_DIR"
 echo
 echo "Manual steps:"
 if [ "$platform" = "macOS" ]; then
-  echo "  1. Set your terminal font to 'FiraCode Nerd Font Mono'."
+  echo "  1. Set your terminal font to 'FiraCode Nerd Font'."
 else
   echo "  1. Open a new terminal. If icons appear as boxes, set its font to"
-  echo "     'FiraCode Nerd Font Mono' (GNOME Terminal was configured automatically)."
+  echo "     'FiraCode Nerd Font' (GNOME Terminal was configured automatically)."
 fi
 echo "  2. Run: nvim"
 echo "  3. Leave Neovim open while plugins, Treesitter parsers, and Mason tools install."
