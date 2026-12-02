@@ -26,6 +26,14 @@ that is where native Windows Neovim looks for its configuration.
 
 On first launch, Mason auto-installs LSP servers. Check progress with `:Mason`.
 
+## Command-line (`:`) Tips
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+n` / `Tab` | Next completion item in wildmenu popup |
+| `Ctrl+p` / `Shift+Tab` | Previous completion item |
+| `Enter` | Confirm and execute selected item |
+
 ## Keymaps
 
 `<leader>` = `Space`
@@ -50,7 +58,7 @@ On first launch, Mason auto-installs LSP servers. Check progress with `:Mason`.
 | Key | Action |
 |-----|--------|
 | `<leader>e` | Toggle file tree |
-| `<leader>ef` | Reveal current file in tree |
+| `<leader>E` | Reveal current file in tree |
 | `<leader>ff` | Find files |
 | `<leader>fF` | Find files (include gitignored) |
 | `<leader>fg` | Live grep |
@@ -58,10 +66,11 @@ On first launch, Mason auto-installs LSP servers. Check progress with `:Mason`.
 | `<leader>fh` | Help tags |
 | `<leader>fx` | Diagnostics (document) |
 | `<leader>fX` | Diagnostics (workspace) |
+| `<leader>fS` | Scratch files — `Enter` open, `Ctrl+d` delete |
 | `<leader>ft` | Type definitions |
 | `<leader>fs` | Document symbols |
 | `<leader>fw` | Workspace symbols |
-| `<leader>o` | Toggle outline (aerial) |
+| `<leader>O` | Toggle outline (aerial) |
 | `<leader>mp` | Markdown preview in browser (Mermaid, images, GFM) |
 | `<leader>mr` | Toggle markdown conceal (raw / rendered) |
 | `<leader>mt` | Generate / update markdown TOC at cursor |
@@ -74,7 +83,7 @@ On first launch, Mason auto-installs LSP servers. Check progress with `:Mason`.
 | `<leader>sv` | Split vertical |
 | `<leader>sh` | Split horizontal |
 | `<leader>nw` | Cycle to next window |
-| `<C-w>` | Close window |
+| `<C-w>` | Close window — if last window, prompts S(save all)/D(discard)/K(keep editing) for unsaved buffers |
 | `<leader>ol` | Close all other windows |
 | `<C-Up/Down/Left/Right>` | Resize window |
 | `<leader>bn` / `<leader>bp` | Next / previous buffer |
@@ -89,6 +98,8 @@ On first launch, Mason auto-installs LSP servers. Check progress with `:Mason`.
 | `<leader>rn` | Rename symbol |
 | `<leader>oi` | Organise imports + format |
 | `<leader>td` | Toggle diagnostics |
+| `<leader>*` | Search word under cursor |
+| `<leader>P` | Toggle paste mode |
 
 ### Git
 
@@ -109,6 +120,7 @@ On first launch, Mason auto-installs LSP servers. Check progress with `:Mason`.
 |-----|--------|
 | `jk` | Exit insert mode |
 | `<C-s>` | Save |
+| `<leader>W` | Save unnamed buffer as scratch file |
 | `<C-c>` | Copy selection to system clipboard (visual) |
 | `<C-x>` | Cut selection to system clipboard (visual) |
 | `<leader>a` | Select all |
@@ -132,9 +144,11 @@ On first launch, Mason auto-installs LSP servers. Check progress with `:Mason`.
 
 | Key | Action |
 |-----|--------|
-| `<leader>t` | Toggle floating terminal |
+| `<leader>t` | Toggle floating terminal (opens/closes on press) |
 | `<C-q>` | Close floating terminal |
 | `<Esc>` | Terminal → normal mode |
+
+**Terminal note**: `<leader>t` fires immediately after `t` is pressed (no chord completion needed). If you press extra keys (e.g. `<space>to`), the `o` will appear as text in the terminal. This is by design — adjust your typing speed or use a two-key chord like `<leader>tt` if accidental triggers are common.
 
 ### Obsidian
 

@@ -35,7 +35,7 @@ vim.opt.number = true -- line number
 vim.opt.relativenumber = false -- absolute line numbers by default
 vim.opt.cursorline = true -- highlight current line
 vim.opt.wrap = false -- do not wrap lines by default
-vim.opt.scrolloff = 10 -- keep 10 lines above/below cursor
+vim.opt.scrolloff = 0 -- no forced scroll margin (mouse clicks stay in place)
 vim.opt.sidescrolloff = 10 -- keep 10 lines to left/right of cursor
 
 vim.opt.tabstop = 2 -- tabwidth
@@ -107,7 +107,7 @@ vim.opt.splitbelow = true -- horizontal splits go below
 vim.opt.splitright = true -- vertical splits go right
 
 vim.opt.wildmenu = true -- tab completion
-vim.opt.wildmode = "longest:full,full" -- complete longest common match, full completion list, cycle through with Tab
+vim.opt.wildmode = "full" -- Tab immediately cycles through full completions one by one
 vim.opt.diffopt:append("linematch:60") -- improve diff display
 vim.opt.redrawtime = 10000 -- increase neovim redraw tolerance
 vim.opt.maxmempattern = 20000 -- increase max memory
@@ -130,6 +130,8 @@ vim.keymap.set("n", "k", function()
 end, { expr = true, silent = true, desc = "Up (wrap-aware)" })
 
 vim.keymap.set("i", "jk", "<Esc>", { desc = "Exit insert mode" })
+vim.keymap.set("v", "jk", "<Esc>", { desc = "Exit visual mode" })
+vim.keymap.set("n", "om", "o<Esc>O", { desc = "New line below, cursor in middle" })
 
 vim.keymap.set("n", "<leader>c", ":nohlsearch<CR>", { desc = "Clear search highlights" })
 vim.keymap.set({ "n", "i", "v" }, "<C-s>", "<cmd>w<CR>", { desc = "Save" })
@@ -158,7 +160,123 @@ vim.keymap.set("n", "<C-l>", "<cmd>TmuxNavigateRight<CR>", { desc = "Move to rig
 vim.keymap.set("n", "<leader>sv", ":vsplit<CR>", { desc = "Split window vertically" })
 vim.keymap.set("n", "<leader>sh", ":split<CR>", { desc = "Split window horizontally" })
 vim.keymap.set("n", "<leader>nw", "<C-w>w", { desc = "Cycle to next window" })
-vim.keymap.set("n", "<C-w>", "<cmd>q<CR>", { desc = "Close window" })
+-- session helpers — defined here so both smart_quit and mini.sessions autocmds can use them
+local _scratch_dir = vim.fn.expand("~/.local/share/nvim/scratch")
+if vim.fn.isdirectory(_scratch_dir) == 0 then
+	vim.fn.mkdir(_scratch_dir, "p")
+end
+
+local function _cwd_session_name()
+	return vim.fn.getcwd():gsub("[/\\: ]", "%%")
+end
+
+local _scratch_flushed = false -- guard against double-flush (smart_quit + VimLeave)
+
+local function _flush_scratch_files()
+	if _scratch_flushed then return end
+	_scratch_flushed = true
+
+	local prefix = _cwd_session_name()
+
+	-- collect scratch files currently open as named buffers (don't delete those)
+	local active = {}
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		local name = vim.api.nvim_buf_get_name(buf)
+		if name ~= "" then active[name] = true end
+	end
+
+	-- delete stale scratch files for this cwd that are no longer open
+	for _, f in ipairs(vim.fn.glob(_scratch_dir .. "/" .. prefix .. "_scratch_*.txt", false, true)) do
+		if not active[f] then vim.fn.delete(f) end
+	end
+
+	-- write unnamed modified buffers to new scratch files
+	local n = 0
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(buf)
+			and vim.bo[buf].modified
+			and vim.bo[buf].buflisted
+			and vim.bo[buf].buftype == ""
+			and vim.api.nvim_buf_get_name(buf) == ""
+		then
+			n = n + 1
+			local f = _scratch_dir .. "/" .. prefix .. "_scratch_" .. n .. ".txt"
+			vim.fn.writefile(vim.api.nvim_buf_get_lines(buf, 0, -1, false), f)
+			vim.api.nvim_buf_set_name(buf, f)
+			vim.api.nvim_buf_call(buf, function() vim.cmd("silent! write!") end)
+		end
+	end
+end
+
+local function smart_quit()
+	-- count real (non-floating) windows across all tab pages
+	local real_wins = vim.tbl_filter(function(w)
+		return vim.api.nvim_win_get_config(w).relative == ""
+	end, vim.api.nvim_list_wins())
+
+	if #real_wins > 1 then
+		-- not the last window: just close it, no unsaved-buffer scan
+		vim.cmd("q")
+		return
+	end
+
+	-- last window: collect all modified normal buffers
+	local modified = {}
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(buf)
+			and vim.bo[buf].modified
+			and vim.bo[buf].buflisted
+			and vim.bo[buf].buftype == ""
+		then
+			local name = vim.api.nvim_buf_get_name(buf)
+			table.insert(modified, name ~= "" and vim.fn.fnamemodify(name, ":~:.") or "[No Name]")
+		end
+	end
+
+	if #modified == 0 then
+		vim.cmd("q")
+		return
+	end
+
+	local msg = #modified == 1
+		and ("Unsaved: " .. modified[1])
+		or (#modified .. " unsaved buffers:\n  • " .. table.concat(modified, "\n  • "))
+
+	local choice = vim.fn.confirm(
+		msg .. "\n\nWhat do you want to do?",
+		"&Save all and close\n&Discard all and close\n&Keep editing",
+		3,
+		"Warning"
+	)
+	if choice == 1 then
+		-- write named buffers
+		for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+			if vim.api.nvim_buf_is_loaded(buf)
+				and vim.bo[buf].modified
+				and vim.bo[buf].buflisted
+				and vim.bo[buf].buftype == ""
+				and vim.api.nvim_buf_get_name(buf) ~= ""
+			then
+				pcall(vim.api.nvim_buf_call, buf, function() vim.cmd("write") end)
+			end
+		end
+		_flush_scratch_files() -- flush unnamed buffers to scratch BEFORE quitting
+		vim.cmd("qa!")
+	elseif choice == 2 then
+		_scratch_flushed = true -- discard: prevent VimLeave from saving scratch files
+		vim.cmd("qa!")
+	end
+	-- choice == 3 or dismissed: keep editing
+end
+vim.keymap.set("n", "<leader>W", function()
+	local existing = vim.fn.glob(_scratch_dir .. "/" .. _cwd_session_name() .. "_scratch_*.txt", false, true)
+	local f = _scratch_dir .. "/" .. _cwd_session_name() .. "_scratch_" .. (#existing + 1) .. ".txt"
+	vim.api.nvim_buf_set_name(0, f)
+	vim.cmd("write")
+	vim.notify("Saved scratch: " .. vim.fn.fnamemodify(f, ":t"), vim.log.levels.INFO)
+end, { noremap = true, silent = true, desc = "Save unnamed buffer as scratch" })
+
+vim.keymap.set("n", "<C-w>", smart_quit, { desc = "Close window / quit with unsaved check" })
 vim.keymap.set("n", "<leader>ol", "<cmd>only<CR>", { desc = "Close all other windows" })
 vim.keymap.set("n", "<C-Up>", ":resize +2<CR>", { desc = "Increase window height" })
 vim.keymap.set("n", "<C-Down>", ":resize -2<CR>", { desc = "Decrease window height" })
@@ -185,7 +303,23 @@ vim.keymap.set("n", "<leader>td", function()
 	vim.diagnostic.enable(not vim.diagnostic.is_enabled())
 end, { desc = "Toggle diagnostics" })
 
-vim.keymap.set("n", "<leader>d", vim.diagnostic.open_float, { desc = "Show diagnostic float" })
+vim.keymap.set("n", "<leader>*", "*", { noremap = true, silent = true, desc = "Search word under cursor" })
+vim.keymap.set("n", "<leader>P", function()
+	vim.opt.paste = not vim.opt.paste:get()
+	vim.notify("paste " .. (vim.opt.paste:get() and "ON" or "OFF"), vim.log.levels.INFO)
+end, { noremap = true, silent = true, desc = "Toggle paste mode" })
+
+
+-- close all non-terminal floating windows + clear search highlights
+vim.keymap.set("n", "<Esc>", function()
+	for _, win in ipairs(vim.api.nvim_list_wins()) do
+		local cfg = vim.api.nvim_win_get_config(win)
+		if cfg.relative ~= "" and vim.bo[vim.api.nvim_win_get_buf(win)].buftype ~= "terminal" then
+			pcall(vim.api.nvim_win_close, win, false)
+		end
+	end
+	vim.cmd("nohlsearch")
+end, { noremap = true, silent = true, desc = "Close floats / clear search" })
 
 -- ============================================================================
 -- AUTOCMDS
@@ -307,28 +441,7 @@ vim.api.nvim_create_autocmd("FileChangedShell", {
 	end,
 })
 
--- Confirm dialog when quitting a modified buffer
-vim.api.nvim_create_autocmd("QuitPre", {
-	group = augroup,
-	callback = function()
-		if not vim.bo.modified then
-			return
-		end
-		local fname = vim.fn.expand("%:~:."):len() > 0 and vim.fn.expand("%:~:.") or "[No Name]"
-		local choice = vim.fn.confirm(
-			"Unsaved changes in: " .. fname .. "\n\nWhat do you want to do?",
-			"&Save and close\n&Discard and close\n&Stay",
-			3,
-			"Warning"
-		)
-		if choice == 1 then
-			vim.cmd("write | quit")
-		elseif choice == 2 then
-			vim.cmd("quit!")
-		end
-		-- choice == 3 (Stay) or dismissed: do nothing, abort the quit
-	end,
-})
+-- unsaved-buffer prompt is handled by smart_quit (<C-w>) above
 
 -- wrap, linebreak and spellcheck on markdown and text files
 vim.api.nvim_create_autocmd("FileType", {
@@ -349,6 +462,18 @@ vim.api.nvim_create_autocmd("FileType", {
 		vim.opt_local.tabstop = 4
 		vim.opt_local.shiftwidth = 4
 		vim.opt_local.softtabstop = 4
+	end,
+})
+
+-- <Esc> and q close any focused floating window (e.g. navigated LSP hover)
+vim.api.nvim_create_autocmd("WinEnter", {
+	group = augroup,
+	callback = function()
+		local cfg = vim.api.nvim_win_get_config(0)
+		if cfg.relative ~= "" and vim.bo.buftype ~= "terminal" then
+			vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = true, silent = true, desc = "Close float" })
+			vim.keymap.set("n", "<Esc>", "<cmd>close<CR>", { buffer = true, silent = true, desc = "Close float" })
+		end
 	end,
 })
 
@@ -384,6 +509,12 @@ vim.pack.add({
 	"https://github.com/folke/flash.nvim",
 	-- Java LSP (nvim-jdtls handles workspace/launcher complexity)
 	"https://github.com/mfussenegger/nvim-jdtls",
+	-- Debugging (DAP)
+	"https://github.com/mfussenegger/nvim-dap",
+	"https://github.com/mfussenegger/nvim-dap-python",
+	"https://github.com/nvim-neotest/nvim-nio", -- required dependency of nvim-dap-ui
+	"https://github.com/rcarriga/nvim-dap-ui",
+	"https://github.com/theHamsta/nvim-dap-virtual-text",
 	-- Outline / symbol tree
 	"https://github.com/stevearc/aerial.nvim",
 	-- Git workflow (diff, blame, log graph)
@@ -487,12 +618,7 @@ local function setup_obsidian()
     picker = { name = "fzf-lua" },
   })
 
-  vim.keymap.set("n", "<leader>obn", function()
-    vim.cmd("Obsidian workspace")
-    vim.defer_fn(function()
-      vim.cmd("Obsidian new")
-    end, 500)
-  end, { desc = "New note" })
+  vim.keymap.set("n", "<leader>obn", "<cmd>Obsidian new<CR>", { desc = "New note" })
   vim.keymap.set("n", "<leader>obf", "<cmd>Obsidian quick_switch<cr>", { desc = "Find note" })
   vim.keymap.set("n", "<leader>obs", "<cmd>Obsidian search<cr>", { desc = "Search notes" })
   vim.keymap.set("n", "<leader>obt", "<cmd>Obsidian today<cr>", { desc = "Today's daily note" })
@@ -504,7 +630,45 @@ setup_obsidian()
 -- nvim-tree clears this legacy netrw group during setup. Neovim 0.12 reports
 -- an error if the group has never existed, so create an empty one first.
 vim.api.nvim_create_augroup("FileExplorer", { clear = false })
+
+local function nvim_tree_on_attach(bufnr)
+	local api = require("nvim-tree.api")
+	api.config.mappings.default_on_attach(bufnr)
+	-- <leader>ff inside nvim-tree: fzf from folder under cursor
+	vim.keymap.set("n", "<leader>ff", function()
+		local node = api.tree.get_node_under_cursor()
+		if not node then return end
+		local dir = node.type == "directory" and node.absolute_path
+			or vim.fn.fnamemodify(node.absolute_path, ":h")
+		require("fzf-lua").files({ cwd = dir })
+	end, { buffer = bufnr, noremap = true, silent = true, desc = "FZF files in folder under cursor" })
+	vim.keymap.set("n", "<leader>fg", function()
+		local node = api.tree.get_node_under_cursor()
+		if not node then return end
+		local dir = node.type == "directory" and node.absolute_path
+			or vim.fn.fnamemodify(node.absolute_path, ":h")
+		require("fzf-lua").live_grep({ cwd = dir })
+	end, { buffer = bufnr, noremap = true, silent = true, desc = "FZF grep in folder under cursor" })
+	-- <leader>o inside nvim-tree: open node with system default app (browser for .html)
+	vim.keymap.set("n", "<leader>o", api.node.run.system,
+		{ buffer = bufnr, noremap = true, silent = true, desc = "Open in system app/browser" })
+	-- <leader>pa inside nvim-tree: copy node full path
+	vim.keymap.set("n", "<leader>pa", function()
+		local node = api.tree.get_node_under_cursor()
+		if not node then return end
+		vim.fn.setreg("+", node.absolute_path)
+		print("Copied:", node.absolute_path)
+	end, { buffer = bufnr, noremap = true, silent = true, desc = "Copy node full path" })
+end
+
 require("nvim-tree").setup({
+	on_attach = nvim_tree_on_attach,
+	sort = {
+		sorter = "name",
+	},
+	hijack_directories = {
+		enable = false,
+	},
 	view = {
 		width = 35,
 	},
@@ -526,7 +690,7 @@ require("nvim-tree").setup({
 vim.keymap.set("n", "<leader>e", function()
 	require("nvim-tree.api").tree.toggle()
 end, { desc = "Toggle NvimTree" })
-vim.keymap.set("n", "<leader>ef", "<cmd>NvimTreeFindFile<CR>", { desc = "Reveal file in tree" })
+vim.keymap.set("n", "<leader>E", "<cmd>NvimTreeFindFile<CR>", { desc = "Reveal file in tree" })
 
 vim.api.nvim_set_hl(0, "NvimTreeNormalNC", { bg = "none" })
 vim.api.nvim_set_hl(0, "SignColumn", { bg = "none" })
@@ -537,10 +701,11 @@ vim.api.nvim_set_hl(0, "NvimTreeEndOfBuffer", { bg = "none" })
 
 require("aerial").setup({
 	layout = { max_width = 40, min_width = 30 },
+	close_on_select = true,
 	show_guides = true,
 	filter_kind = { "Class", "Constructor", "Enum", "Function", "Interface", "Method", "Module", "Struct" },
 })
-vim.keymap.set("n", "<leader>o", "<cmd>AerialToggle<CR>", { desc = "Toggle outline" })
+vim.keymap.set("n", "<leader>O", "<cmd>AerialToggle<CR>", { desc = "Toggle outline" })
 vim.keymap.set("n", "<leader>mp", "<cmd>MarkdownPreviewToggle<CR>", { desc = "Markdown preview in browser" })
 vim.keymap.set("n", "<leader>mt", "<cmd>GenTocGFM<CR>", { desc = "Markdown TOC add/update at cursor" })
 
@@ -549,6 +714,12 @@ vim.keymap.set("n", "<leader>mr", function()
 	vim.opt.conceallevel = vim.o.conceallevel == 0 and 2 or 0
 	vim.notify("conceallevel = " .. vim.o.conceallevel, vim.log.levels.INFO)
 end, { desc = "Toggle markdown conceal (raw/rendered)" })
+
+vim.keymap.set("n", "<leader>mn", function()
+	local cfg = require("mini.notify").config
+	cfg.lsp_progress.enable = not cfg.lsp_progress.enable
+	vim.notify("LSP progress notifications " .. (cfg.lsp_progress.enable and "ON" or "OFF"), vim.log.levels.INFO)
+end, { desc = "Toggle LSP progress notifications" })
 
 require("fzf-lua").setup({
 	winopts = {
@@ -559,20 +730,31 @@ require("fzf-lua").setup({
 			vertical   = "down:40%",
 		},
 	},
+	keymap = {
+		fzf = {
+			["ctrl-j"] = "down",
+			["ctrl-k"] = "up",
+		},
+	},
 	files = {
-		fd_opts = "--color=never --type f --hidden --follow --exclude .git",
+		fd_opts = "--color=never --type f --hidden --follow --exclude .git"
+			.. " --exclude .venv --exclude venv --exclude node_modules --exclude __pycache__"
+			.. " --exclude '.env' --exclude '.env.*'",
 	},
 })
 
 require("flash").setup({})
-vim.keymap.set({ "n", "x", "o" }, "s", function() require("flash").jump() end, { desc = "Flash jump" })
+vim.keymap.set({ "n", "x", "o" }, "s", function() require("flash").jump() end, { desc = "Flash seek" })
+vim.keymap.set("n", "ss", "S", { desc = "Clear line and insert", noremap = true })
 vim.keymap.set({ "n", "x", "o" }, "S", function() require("flash").treesitter() end, { desc = "Flash treesitter" })
 
 vim.keymap.set("n", "<leader>ff", function()
 	require("fzf-lua").files()
 end, { desc = "FZF Files" })
 vim.keymap.set("n", "<leader>fF", function()
-	require("fzf-lua").files({ fd_opts = "--color=never --type f --hidden --follow --no-ignore-vcs --exclude .git" })
+	require("fzf-lua").files({ fd_opts = "--color=never --type f --hidden --follow --no-ignore-vcs --exclude .git"
+		.. " --exclude .venv --exclude venv --exclude node_modules --exclude __pycache__"
+		.. " --exclude '.env' --exclude '.env.*'" })
 end, { desc = "FZF Files (include gitignored)" })
 vim.keymap.set("n", "<leader>fg", function()
 	require("fzf-lua").live_grep()
@@ -589,6 +771,29 @@ end, { desc = "FZF Diagnostics Document" })
 vim.keymap.set("n", "<leader>fX", function()
 	require("fzf-lua").diagnostics_workspace()
 end, { desc = "FZF Diagnostics Workspace" })
+vim.keymap.set("n", "<leader>fS", function()
+	local scratch = vim.fn.expand("~/.local/share/nvim/scratch")
+	require("fzf-lua").fzf_exec(function(cb)
+		for _, f in ipairs(vim.fn.glob(scratch .. "/*", false, true)) do
+			cb(f)
+		end
+		cb()
+	end, {
+		prompt = "Scratch> ",
+		previewer = "builtin",
+		actions = {
+			["default"] = function(selected)
+				if selected[1] then vim.cmd("edit " .. vim.fn.fnameescape(selected[1])) end
+			end,
+			["ctrl-d"] = function(selected)
+				for _, f in ipairs(selected) do
+					vim.fn.delete(f)
+					vim.notify("Deleted: " .. vim.fn.fnamemodify(f, ":t"), vim.log.levels.INFO)
+				end
+			end,
+		},
+	})
+end, { desc = "FZF Scratch files" })
 
 require("mini.ai").setup({})
 require("mini.comment").setup({
@@ -602,10 +807,23 @@ require("mini.move").setup({})
 require("mini.surround").setup({})
 require("mini.cursorword").setup({})
 require("mini.indentscope").setup({})
-require("mini.pairs").setup({})
+-- Only auto-close when next char is not a word char (space, EOL, closing bracket, etc.)
+require("mini.pairs").setup({
+  mappings = {
+    ["("] = { action = "open",      pair = "()", neigh_pattern = ".[^%w]" },
+    ["["] = { action = "open",      pair = "[]", neigh_pattern = ".[^%w]" },
+    ["{"] = { action = "open",      pair = "{}", neigh_pattern = ".[^%w]" },
+    [")"] = { action = "close",     pair = "()", neigh_pattern = "[^\\]." },
+    ["]"] = { action = "close",     pair = "[]", neigh_pattern = "[^\\]." },
+    ["}"] = { action = "close",     pair = "{}", neigh_pattern = "[^\\]." },
+    ['"'] = { action = "closeopen", pair = '""', neigh_pattern = "[^\\][^%w]" },
+    ["'"] = { action = "closeopen", pair = "''", neigh_pattern = "[^%a\\][^%w]" },
+    ["`"] = { action = "closeopen", pair = "``", neigh_pattern = "[^\\`][^%w]" },
+  },
+})
 require("mini.trailspace").setup({})
 require("mini.bufremove").setup({})
-require("mini.notify").setup({})
+require("mini.notify").setup({ lsp_progress = { enable = false } })
 require("mini.icons").setup({})
 
 require("lualine").setup({
@@ -676,8 +894,31 @@ require("mini.clue").setup({
 	},
 })
 
--- restore buffers/window layout per-project on relaunch
 require("mini.sessions").setup({})
+
+-- on open: load any scratch files for this cwd into the buffer list (no windows opened)
+vim.api.nvim_create_autocmd("VimEnter", {
+	group = augroup,
+	nested = true,
+	callback = vim.schedule_wrap(function()
+		_scratch_flushed = false -- reset for this session
+		local prefix = _cwd_session_name()
+		local files = vim.fn.glob(_scratch_dir .. "/" .. prefix .. "_scratch_*.txt", false, true)
+		for _, f in ipairs(files) do
+			if vim.fn.filereadable(f) == 1 then
+				local bufnr = vim.fn.bufadd(f)
+				vim.bo[bufnr].buflisted = true
+				vim.fn.bufload(bufnr)
+			end
+		end
+	end),
+})
+
+-- on exit: flush unnamed modified buffers to scratch files
+vim.api.nvim_create_autocmd("VimLeave", {
+	group = augroup,
+	callback = _flush_scratch_files,
+})
 
 require("mini.diff").setup({
 	view = {
@@ -690,10 +931,10 @@ require("mini.git").setup({})
 
 local MiniDiff = require("mini.diff")
 vim.keymap.set("n", "]h", function()
-	MiniDiff.goto_hunk("next")
+	if vim.wo.diff then vim.cmd("normal! ]c") else MiniDiff.goto_hunk("next") end
 end, { desc = "Next git hunk" })
 vim.keymap.set("n", "[h", function()
-	MiniDiff.goto_hunk("prev")
+	if vim.wo.diff then vim.cmd("normal! [c") else MiniDiff.goto_hunk("prev") end
 end, { desc = "Prev git hunk" })
 vim.keymap.set("n", "<leader>hs", MiniDiff.operator, { desc = "Stage hunk" })
 vim.keymap.set("n", "<leader>hp", function()
@@ -725,6 +966,7 @@ local mason_ensure = {
 	"omnisharp",                 -- C# / .NET
 	"tailwindcss-language-server", -- Tailwind CSS
 	"marksman",                  -- markdown
+	"debugpy",                   -- shared DAP adapter, used across all course venvs
 }
 
 vim.defer_fn(function()
@@ -794,6 +1036,12 @@ local function lsp_on_attach(ev)
 	local bufnr = ev.buf
 	local opts = { noremap = true, silent = true, buffer = bufnr }
 
+	-- drop nvim 0.11 default gr* maps so bare `gr` fires without waiting for timeoutlen
+	for _, lhs in ipairs({ "gra", "gri", "grn", "grr", "grt", "grx" }) do
+		pcall(vim.keymap.del, "n", lhs)
+	end
+	pcall(vim.keymap.del, "x", "gra")
+
 	-- LSP navigation (bare g* — no leader, used constantly)
 	vim.keymap.set("n", "gd", function()
 		require("fzf-lua").lsp_definitions({ jump_to_single_result = true })
@@ -858,6 +1106,7 @@ require("blink.cmp").setup({
 	keymap = {
 		preset = "none",
 		["<C-Space>"] = { "show", "hide" },
+		["<Esc>"] = { "hide", "fallback" },
 		["<CR>"] = { "accept", "fallback" },
 		["<C-j>"] = { "select_next", "fallback" },
 		["<C-k>"] = { "select_prev", "fallback" },
@@ -1091,6 +1340,88 @@ vim.api.nvim_create_autocmd("FileType", {
 	pattern = "java",
 	callback = setup_jdtls,
 })
+
+-- ============================================================================
+-- DAP (Debugging)
+-- ============================================================================
+
+-- Walk up from a file's directory looking for a project venv's python.
+-- Falls back to whatever python3 is on PATH if no .venv is found. This is
+-- what lets debugging "just work" in whichever course folder you're in,
+-- without hardcoding a single interpreter.
+local function find_venv_python(start_path)
+	local dir = vim.fn.fnamemodify(start_path, ":h")
+	while dir and dir ~= "" do
+		for _, bin in ipairs({ "/.venv/bin/python3", "/.venv/bin/python" }) do
+			local candidate = dir .. bin
+			if vim.fn.executable(candidate) == 1 then
+				return candidate
+			end
+		end
+		local parent = vim.fn.fnamemodify(dir, ":h")
+		if parent == dir then
+			break
+		end
+		dir = parent
+	end
+	return vim.fn.exepath("python3") or "python3"
+end
+
+local mason_debugpy_python = vim.fn.stdpath("data") .. "/mason/packages/debugpy/venv/bin/python"
+
+require("dap-python").setup(mason_debugpy_python)
+
+-- Explicit override rather than relying on dap-python's built-in pythonPath
+-- auto-detection: always resolve the execution interpreter from the file
+-- being debugged, so the right course's .venv (and its installed packages)
+-- is used even though the adapter itself runs on the shared Mason python.
+require("dap").configurations.python = {
+	{
+		type = "python",
+		request = "launch",
+		name = "Launch file",
+		program = "${file}",
+		pythonPath = function()
+			return find_venv_python(vim.fn.expand("%:p"))
+		end,
+		console = "internalConsole",
+	},
+}
+
+vim.fn.sign_define("DapBreakpoint", { text = "●", texthl = "DiagnosticSignError" })
+vim.fn.sign_define("DapBreakpointCondition", { text = "◆", texthl = "DiagnosticSignWarn" })
+vim.fn.sign_define("DapStopped", { text = "→", texthl = "DiagnosticSignInfo", linehl = "CursorLine" })
+
+require("dapui").setup({})
+require("nvim-dap-virtual-text").setup({})
+
+local dap, dapui = require("dap"), require("dapui")
+dap.listeners.after.event_initialized["dapui_config"] = function()
+	dapui.open()
+end
+dap.listeners.before.event_terminated["dapui_config"] = function()
+	dapui.close()
+end
+dap.listeners.before.event_exited["dapui_config"] = function()
+	dapui.close()
+end
+
+-- VSCode-style F-keys for the stepping hot-loop
+vim.keymap.set("n", "<F5>", dap.continue, { desc = "DAP continue/start" })
+vim.keymap.set("n", "<F9>", dap.toggle_breakpoint, { desc = "DAP toggle breakpoint" })
+vim.keymap.set("n", "<F10>", dap.step_over, { desc = "DAP step over" })
+vim.keymap.set("n", "<F11>", dap.step_into, { desc = "DAP step into" })
+vim.keymap.set("n", "<S-F11>", dap.step_out, { desc = "DAP step out" })
+
+-- <leader>D mnemonics for setup/one-off actions
+vim.keymap.set("n", "<leader>Db", dap.toggle_breakpoint, { desc = "DAP toggle breakpoint" })
+vim.keymap.set("n", "<leader>DB", function()
+	dap.set_breakpoint(vim.fn.input("Breakpoint condition: "))
+end, { desc = "DAP conditional breakpoint" })
+vim.keymap.set("n", "<leader>Du", dapui.toggle, { desc = "DAP toggle UI" })
+vim.keymap.set("n", "<leader>Dr", dap.repl.toggle, { desc = "DAP toggle REPL" })
+vim.keymap.set("n", "<leader>Dl", dap.run_last, { desc = "DAP run last" })
+vim.keymap.set("n", "<leader>Dt", dap.terminate, { desc = "DAP terminate session" })
 
 -- ============================================================================
 -- FLOATING TERMINAL
