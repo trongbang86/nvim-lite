@@ -967,6 +967,7 @@ local mason_ensure = {
 	"tailwindcss-language-server", -- Tailwind CSS
 	"marksman",                  -- markdown
 	"debugpy",                   -- shared DAP adapter, used across all course venvs
+	"js-debug-adapter",          -- DAP adapter for Node / TypeScript / Next.js
 }
 
 vim.defer_fn(function()
@@ -1386,7 +1387,74 @@ require("dap").configurations.python = {
 		end,
 		console = "internalConsole",
 	},
+	-- Attach flow: `python -m debugpy --listen <port> --wait-for-client app.py` in a terminal
+	{
+		type = "python",
+		request = "attach",
+		name = "Attach: port (prompt, default 5678)",
+		connect = function()
+			local p = vim.fn.input("debugpy port: ", "5678")
+			return { host = "127.0.0.1", port = tonumber(p) or 5678 }
+		end,
+		justMyCode = true,
+	},
 }
+
+-- Node / TypeScript / Next.js (js-debug-adapter from Mason).
+-- Attach flow: start the app with `npm run dev -- --inspect=9229`, then pick
+-- "Attach: port". "Attach: pick node process" is the fallback if the port is unknown.
+require("dap").adapters["pwa-node"] = {
+	type = "server",
+	host = "localhost",
+	port = "${port}",
+	executable = {
+		command = vim.fn.stdpath("data") .. "/mason/bin/js-debug-adapter",
+		args = { "${port}" },
+	},
+}
+
+local js_skip = { "<node_internals>/**", "**/node_modules/**" }
+local js_configs = {
+	{
+		type = "pwa-node",
+		request = "attach",
+		name = "Attach: port (prompt, default 9229)",
+		port = function()
+			local p = vim.fn.input("Inspector port: ", "9229")
+			return tonumber(p) or 9229
+		end,
+		cwd = "${workspaceFolder}",
+		restart = true,
+		sourceMaps = true,
+		skipFiles = js_skip,
+	},
+	{
+		type = "pwa-node",
+		request = "attach",
+		name = "Attach: pick node process",
+		processId = function()
+			return require("dap.utils").pick_process({ filter = "node" })
+		end,
+		cwd = "${workspaceFolder}",
+		sourceMaps = true,
+		skipFiles = js_skip,
+	},
+	{
+		type = "pwa-node",
+		request = "launch",
+		name = "Launch current file (tsx)",
+		program = "${file}",
+		runtimeExecutable = "npx",
+		runtimeArgs = { "tsx" },
+		cwd = "${workspaceFolder}",
+		console = "integratedTerminal",
+		sourceMaps = true,
+		skipFiles = js_skip,
+	},
+}
+for _, ft in ipairs({ "typescript", "typescriptreact", "javascript", "javascriptreact" }) do
+	require("dap").configurations[ft] = js_configs
+end
 
 vim.fn.sign_define("DapBreakpoint", { text = "●", texthl = "DiagnosticSignError" })
 vim.fn.sign_define("DapBreakpointCondition", { text = "◆", texthl = "DiagnosticSignWarn" })
@@ -1419,6 +1487,7 @@ vim.keymap.set("n", "<leader>DB", function()
 	dap.set_breakpoint(vim.fn.input("Breakpoint condition: "))
 end, { desc = "DAP conditional breakpoint" })
 vim.keymap.set("n", "<leader>Du", dapui.toggle, { desc = "DAP toggle UI" })
+vim.keymap.set("n", "<leader>Do", function() dapui.open({ reset = true }) end, { desc = "DAP reopen/reset UI layout" })
 vim.keymap.set("n", "<leader>Dr", dap.repl.toggle, { desc = "DAP toggle REPL" })
 vim.keymap.set("n", "<leader>Dl", dap.run_last, { desc = "DAP run last" })
 vim.keymap.set("n", "<leader>Dt", dap.terminate, { desc = "DAP terminate session" })
