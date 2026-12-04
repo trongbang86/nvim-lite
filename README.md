@@ -101,6 +101,22 @@ On first launch, Mason auto-installs LSP servers. Check progress with `:Mason`.
 | `<leader>*` | Search word under cursor |
 | `<leader>P` | Toggle paste mode |
 
+### Debugging
+
+| Key | Action |
+|-----|--------|
+| `<F5>` / `<leader>Dc` | Continue / run to the next breakpoint |
+| `<F9>` / `<leader>Db` | Toggle breakpoint |
+| `<F10>` / `<leader>Dn` | Step over |
+| `<F11>` / `<leader>Di` | Step into |
+| `<S-F11>` | Step out |
+| `<leader>DB` | Set conditional breakpoint |
+| `<leader>Do` | Reopen/reset DAP UI layout |
+| `<leader>Du` | Toggle DAP UI |
+| `<leader>Dr` | Toggle DAP REPL |
+| `<leader>Dl` | Run last debug configuration |
+| `<leader>Dt` | Terminate debug session |
+
 ### Git
 
 | Key | Action |
